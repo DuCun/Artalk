@@ -21,7 +21,7 @@ concurrency:
 env:
   DIST_DIR: /tmp/builds
   DIGEST_DIR: /tmp/digests
-  DOCKER_IMG: artalk/artalk-go
+  DOCKER_IMG: xiaomoy/artalk-go
 
 jobs:
   prepare:
@@ -341,7 +341,7 @@ jobs:
 
           > [!NOTE]
           > The Nightly version is automatically built from the latest code and may be unstable.
-          > Docker users can run `docker pull artalk/artalk-go:nightly` to get this build.
+          > Docker users can run `docker pull xiaomoy/artalk-go:nightly` to get this build.
           EOF
 
       - name: Calculate checksums
