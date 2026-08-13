@@ -101,6 +101,10 @@ email:
     port: 587
     username: example@qq.com
     password: ""
+    # High risk: allows credentials over unencrypted connections; use only on trusted networks.
+    allow_insecure_auth: false
+    # High risk: TLS remains encrypted, but the server certificate and identity are not verified.
+    insecure_skip_verify: false
   ali_dm:
     access_key_id: ""
     access_key_secret: ""

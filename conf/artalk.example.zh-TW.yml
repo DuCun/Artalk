@@ -230,6 +230,10 @@ email:
     username: example@qq.com
     # 密碼
     password: ""
+    # 允許透過未加密連線傳送憑證（風險較高，僅限可信網路）
+    allow_insecure_auth: false
+    # TLS 仍會加密，但不驗證伺服器憑證和身分（高風險）
+    insecure_skip_verify: false
   # 阿里雲郵件推送
   # (啟用請將發送方式設為 "ali_dm"；參考：https://help.aliyun.com/document_detail/29444.html)
   ali_dm:

@@ -219,6 +219,10 @@ email:
     username: example@qq.com
     # Şifre
     password: ""
+    # Kimlik bilgilerini şifrelenmemiş bağlantı üzerinden gönderir (yüksek risk; yalnızca güvenilir ağlarda kullanın)
+    allow_insecure_auth: false
+    # TLS şifrelemesi sürer ancak sunucu sertifikası ve kimliği doğrulanmaz (yüksek risk)
+    insecure_skip_verify: false
   # Aliyun posta push
   # (etkinleştirmek için gönderim yöntemini "ali_dm" yapın; bkz: https://help.aliyun.com/document_detail/29444.html)
   ali_dm:

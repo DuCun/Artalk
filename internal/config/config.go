@@ -213,11 +213,13 @@ type EmailConf struct {
 }
 
 type SMTPConf struct {
-	Host     string `koanf:"host" json:"host"`
-	Port     int    `koanf:"port" json:"port"`
-	Username string `koanf:"username" json:"username"`
-	Password string `koanf:"password" json:"password"`
-	From     string `koanf:"from" json:"from"`
+	Host               string `koanf:"host" json:"host"`
+	Port               int    `koanf:"port" json:"port"`
+	Username           string `koanf:"username" json:"username"`
+	Password           string `koanf:"password" json:"password"`
+	From               string `koanf:"from" json:"from"`
+	AllowInsecureAuth  bool   `koanf:"allow_insecure_auth" json:"allow_insecure_auth"`
+	InsecureSkipVerify bool   `koanf:"insecure_skip_verify" json:"insecure_skip_verify"`
 }
 
 type AliDMConf struct {

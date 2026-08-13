@@ -230,6 +230,10 @@ email:
     username: example@qq.com
     # 密码
     password: ""
+    # 允许通过未加密连接发送凭据（风险较高，仅限可信网络）
+    allow_insecure_auth: false
+    # TLS 仍会加密，但不验证服务器证书和身份（高风险）
+    insecure_skip_verify: false
   # 阿里云邮件推送
   # (启用请将发送方式设为 "ali_dm"；参考：https://help.aliyun.com/document_detail/29444.html)
   ali_dm:

@@ -247,7 +247,9 @@ ATK_TRUSTED_DOMAINS_0="https://a.com"
 | **ATK_EMAIL_SEND_ADDR** | `"noreply@example.com"` | 发信人地址 | email.send_addr (邮件通知 > 发信人地址) |
 | **ATK_EMAIL_SEND_NAME** | `"{{reply_nick}}"` | 发信人昵称 | email.send_name (邮件通知 > 发信人昵称) |
 | **ATK_EMAIL_SEND_TYPE** | `"smtp"` | 发送方式 (可选：`["smtp", "ali_dm", "sendmail"]`) | email.send_type (邮件通知 > 发送方式) |
+| **ATK_EMAIL_SMTP_ALLOW_INSECURE_AUTH** | `false` | 允许通过未加密连接发送凭据（风险较高，仅限可信网络） | email.smtp.allow_insecure_auth (邮件通知 > SMTP 发送 > 允许通过未加密连接发送凭据（风险较高，仅限可信网络）) |
 | **ATK_EMAIL_SMTP_HOST** | `"smtp.qq.com"` | 发件地址 | email.smtp.host (邮件通知 > SMTP 发送 > 发件地址) |
+| **ATK_EMAIL_SMTP_INSECURE_SKIP_VERIFY** | `false` | TLS 仍会加密，但不验证服务器证书和身份（高风险） | email.smtp.insecure_skip_verify (邮件通知 > SMTP 发送 > TLS 仍会加密，但不验证服务器证书和身份（高风险）) |
 | **ATK_EMAIL_SMTP_PASSWORD** | `""` | 密码 | email.smtp.password (邮件通知 > SMTP 发送 > 密码) |
 | **ATK_EMAIL_SMTP_PORT** | `587` | 发件端口 | email.smtp.port (邮件通知 > SMTP 发送 > 发件端口) |
 | **ATK_EMAIL_SMTP_USERNAME** | `"example@qq.com"` | 用户名 | email.smtp.username (邮件通知 > SMTP 发送 > 用户名) |

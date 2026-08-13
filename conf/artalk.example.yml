@@ -219,6 +219,10 @@ email:
     username: example@qq.com
     # Password
     password: ""
+    # Allow credentials over an unencrypted connection (high risk; use only on trusted networks)
+    allow_insecure_auth: false
+    # Keep TLS encryption but skip server certificate and identity verification (high risk)
+    insecure_skip_verify: false
   # Aliyun mail push
   # (set send method to "ali_dm" to enable; see: https://help.aliyun.com/document_detail/29444.html)
   ali_dm:

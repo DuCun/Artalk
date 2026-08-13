@@ -246,7 +246,9 @@ ATK_TRUSTED_DOMAINS_0="https://a.com"
 | **ATK_EMAIL_SEND_ADDR** | `"noreply@example.com"` | Email address of sender | email.send_addr (Email > Email address of sender) |
 | **ATK_EMAIL_SEND_NAME** | `"{{reply_nick}}"` | Nick name of sender | email.send_name (Email > Nick name of sender) |
 | **ATK_EMAIL_SEND_TYPE** | `"smtp"` | Send method (可选：`["smtp", "ali_dm", "sendmail"]`) | email.send_type (Email > Send method) |
+| **ATK_EMAIL_SMTP_ALLOW_INSECURE_AUTH** | `false` | Allow credentials over an unencrypted connection (high risk; use only on trusted networks) | email.smtp.allow_insecure_auth (Email > SMTP send > Allow credentials over an unencrypted connection) |
 | **ATK_EMAIL_SMTP_HOST** | `"smtp.qq.com"` | Email address of sender | email.smtp.host (Email > SMTP send > Email address of sender) |
+| **ATK_EMAIL_SMTP_INSECURE_SKIP_VERIFY** | `false` | Keep TLS encryption but skip server certificate and identity verification (high risk) | email.smtp.insecure_skip_verify (Email > SMTP send > Keep TLS encryption but skip server certificate and identity verification) |
 | **ATK_EMAIL_SMTP_PASSWORD** | `""` | Password | email.smtp.password (Email > SMTP send > Password) |
 | **ATK_EMAIL_SMTP_PORT** | `587` | Email port | email.smtp.port (Email > SMTP send > Email port) |
 | **ATK_EMAIL_SMTP_USERNAME** | `"example@qq.com"` | Email address of sender | email.smtp.username (Email > SMTP send > Email address of sender) |
