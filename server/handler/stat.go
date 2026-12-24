@@ -83,7 +83,7 @@ func Stat(app *core.App, router fiber.Router) {
 				Find(&comments)
 
 			return common.RespData(c, ResponseStat{
-				Data: app.Dao().CookAllComments(comments),
+				Data: app.Dao().BuildCommentDTOs(comments),
 			})
 
 		case "latest_pages":
@@ -97,7 +97,7 @@ func Stat(app *core.App, router fiber.Router) {
 				Find(&pages)
 
 			return common.RespData(c, ResponseStat{
-				Data: app.Dao().CookAllPages(pages),
+				Data: app.Dao().BuildPageDTOs(pages),
 			})
 
 		case "pv_most_pages":
@@ -111,7 +111,7 @@ func Stat(app *core.App, router fiber.Router) {
 				Find(&pages)
 
 			return common.RespData(c, ResponseStat{
-				Data: app.Dao().CookAllPages(pages),
+				Data: app.Dao().BuildPageDTOs(pages),
 			})
 
 		case "comment_most_pages":
@@ -124,12 +124,12 @@ func Stat(app *core.App, router fiber.Router) {
 			var pages []entity.Page
 			app.Dao().DB().Raw(
 				"SELECT * FROM "+tbPages+" p WHERE p.site_name = ? ORDER BY ("+
-					"SELECT COUNT(*) FROM "+tbComments+" c WHERE c.page_key = p.key AND c.is_pending = ?) DESC LIMIT ?",
+					"SELECT COUNT(*) FROM "+tbComments+" c WHERE c.site_name = p.site_name AND c.page_key = p.key AND c.is_pending = ?) DESC LIMIT ?",
 				p.SiteName, false, p.Limit,
 			).Find(&pages)
 
 			return common.RespData(c, ResponseStat{
-				Data: app.Dao().CookAllPages(pages),
+				Data: app.Dao().BuildPageDTOs(pages),
 			})
 
 		case "page_pv":
@@ -200,7 +200,7 @@ func Stat(app *core.App, router fiber.Router) {
 				Find(&comments)
 
 			return common.RespData(c, ResponseStat{
-				Data: app.Dao().CookAllComments(comments),
+				Data: app.Dao().BuildCommentDTOs(comments),
 			})
 
 		case "rand_pages":
@@ -213,7 +213,7 @@ func Stat(app *core.App, router fiber.Router) {
 				Find(&pages)
 
 			return common.RespData(c, ResponseStat{
-				Data: app.Dao().CookAllPages(pages),
+				Data: app.Dao().BuildPageDTOs(pages),
 			})
 		}
 

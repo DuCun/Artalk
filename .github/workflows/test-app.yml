@@ -4,6 +4,7 @@ on:
   push:
     paths:
       - ".github/workflows/test-app.yml"
+      - "codecov.yml"
       - "cmd/**"
       - "internal/**"
       - "server/**"
@@ -11,11 +12,11 @@ on:
       - "main.go"
       - "go.mod"
       - "go.sum"
-    branches-ignore: ["release/*", "nightly"]
-    tags-ignore: ["v*"]
+    branches: [master]
   pull_request:
     paths:
       - ".github/workflows/test-app.yml"
+      - "codecov.yml"
       - "cmd/**"
       - "internal/**"
       - "server/**"
@@ -37,26 +38,63 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  test_database:
+    name: Test database compatibility
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    # Disposable databases; these passwords are local test credentials only.
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: ArtalkTestOnly123
+          POSTGRES_DB: artalk_test
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s --health-timeout 5s --health-retries 20
+      mysql:
+        image: mysql:8.4
+        env:
+          MYSQL_ROOT_PASSWORD: ArtalkTestOnly123
+          MYSQL_DATABASE: artalk_test
+        ports: ["3306:3306"]
+        options: >-
+          --health-cmd "mysqladmin ping -h 127.0.0.1 -pArtalkTestOnly123"
+          --health-interval 5s --health-timeout 5s --health-retries 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: PostgreSQL
+        env:
+          ARTALK_TEST_DB_TYPE: pgsql
+          ARTALK_TEST_DB_DSN: host=127.0.0.1 port=5432 user=postgres password=ArtalkTestOnly123 dbname=artalk_test sslmode=disable
+        run: go test ./internal/dao ./server/handler -run '^(TestDatabaseCompatibility|TestMigrateRootIDsForExistingThreads|TestMergeLegacyPages)$' -count=1 -v
+      - name: MySQL
+        if: ${{ !cancelled() }}
+        env:
+          ARTALK_TEST_DB_TYPE: mysql
+          ARTALK_TEST_DB_DSN: root:ArtalkTestOnly123@tcp(127.0.0.1:3306)/artalk_test?charset=utf8mb4&parseTime=True&loc=UTC
+        run: go test ./internal/dao ./server/handler -run '^(TestDatabaseCompatibility|TestMigrateRootIDsForExistingThreads|TestMergeLegacyPages)$' -count=1 -v
+
   test_app:
-    name: Test Go (${{ matrix.name }})
+    name: Test Go (${{ matrix.runner }})
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - name: Linux AMD64
-            runner: ubuntu-24.04
-            artifact: linux-amd64
-            coverage: true
-          - name: Linux ARM64
-            runner: ubuntu-24.04-arm
-            artifact: linux-arm64
-            coverage: false
-          - name: macOS
-            runner: macos-latest
-            artifact: macos
-            coverage: false
+        runner: [ubuntu-24.04, ubuntu-24.04-arm, macos-latest]
+        is_master:
+          - ${{ github.ref == 'refs/heads/master' }}
+        exclude:
+          - runner: macos-latest
+            is_master: false
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -64,7 +102,7 @@ jobs:
           persist-credentials: false
 
       - name: Setup Go
-        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
           cache: false # https://github.com/actions/setup-go/issues/483
@@ -101,19 +139,21 @@ jobs:
           gotestsum \
             --junitfile "$REPORT_DIR/unit-tests.xml" \
             --jsonfile "$REPORT_DIR/unit-tests.json" \
-            -- -coverprofile="$REPORT_DIR/coverage.out" ./...
+            -- -count=1 -coverpkg=./... -coverprofile="$REPORT_DIR/coverage.out" ./...
 
       - name: Upload test results
         if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: Go-Test-Results-${{ matrix.artifact }}
+          name: Go-Test-Results-${{ matrix.runner }}
           path: ${{ env.REPORT_DIR }}
 
-      - if: ${{ matrix.coverage && !cancelled() }}
+      - if: ${{ matrix.runner == 'ubuntu-24.04' && !cancelled() && github.actor != 'dependabot[bot]' && github.event.pull_request.user.login != 'dependabot[bot]' }}
         name: Upload coverage to Codecov
-        uses: codecov/codecov-action@fb8b3582c8e4def4969c97caa2f19720cb33a72f # v7.0.0
+        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
         with:
           flags: go
-          file: ${{ env.REPORT_DIR }}/coverage.out
+          files: ${{ env.REPORT_DIR }}/coverage.out
+          disable_search: true
+          fail_ci_if_error: ${{ github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository }}
           token: ${{ secrets.CODECOV_TOKEN }}

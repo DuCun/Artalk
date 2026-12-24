@@ -13,7 +13,7 @@ import (
 func SocialLoginGuard(app *core.App, handler fiber.Handler) fiber.Handler {
 	return func(c *fiber.Ctx) error {
 		if !app.Conf().Auth.Enabled {
-			return common.RespError(c, 404, "Auth Api disabled")
+			return common.RespError(c, 404, "Social sign-in is disabled")
 		}
 
 		return handler(c)
@@ -21,8 +21,9 @@ func SocialLoginGuard(app *core.App, handler fiber.Handler) fiber.Handler {
 }
 
 type ResponseConfAuthProviders struct {
-	Providers []auth.AuthProviderInfo `json:"providers" validator:"required"`
-	Anonymous bool                    `json:"anonymous" validator:"required"`
+	CallbackOrigin string                  `json:"callback_origin,omitempty"`
+	Providers      []auth.AuthProviderInfo `json:"providers" validator:"required"`
+	Anonymous      bool                    `json:"anonymous" validator:"required"`
 }
 
 // @Id            GetSocialLoginProviders
@@ -52,8 +53,9 @@ func AuthSocialLogin(app *core.App, router fiber.Router) {
 	// Endpoints
 	router.Get("/conf/auth/providers", SocialLoginGuard(app, func(c *fiber.Ctx) error {
 		return common.RespData(c, ResponseConfAuthProviders{
-			Providers: auth.GetProviderInfo(app.Conf(), providers),
-			Anonymous: app.Conf().Auth.Anonymous,
+			CallbackOrigin: auth.CallbackOrigin(app.Conf()),
+			Providers:      auth.GetProviderInfo(app.Conf(), providers),
+			Anonymous:      app.Conf().Auth.Anonymous,
 		})
 	}))
 
@@ -65,18 +67,21 @@ func AuthSocialLogin(app *core.App, router fiber.Router) {
 		provider, err := gothic_fiber.GetProviderName(c)
 		if err != nil {
 			log.Error("[SocialLogin] ", err)
-			return common.RespError(c, 500, "Field to get provider name")
+			return common.RespError(c, 500, "Failed to get provider name")
 		}
 
 		// Fetch user
 		gothUser, err := gothic_fiber.CompleteUserAuth(c)
 		if err != nil {
 			log.Error("[SocialLogin] ", err)
-			return common.RespError(c, 500, "Field to complete user auth")
+			return common.RespError(c, 500, "Failed to complete authentication")
 		}
 
 		// Convert to social user
-		socialUser := auth.GetSocialUser(gothUser)
+		socialUser, err := auth.GetSocialUser(gothUser, &app.Conf().Auth)
+		if err != nil {
+			return common.RespError(c, 500, err.Error())
+		}
 		log.Debug("[SocialLogin] ", socialUser)
 
 		// Find auth identity

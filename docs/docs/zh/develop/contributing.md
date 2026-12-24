@@ -74,6 +74,12 @@ cd Artalk
 - **GitHub 上的自动化 CI**：
   GitHub 上的自动化 CI 流水线位于 `.github/workflows` 目录中，负责构建前端、后端和 Docker 镜像，发布 Docker 镜像到 Docker Hub，处理 npm 包发布，并创建 GitHub Releases，同时测试前端和后端。
 
+### Fedora RPM 发布
+
+发布工作流会将发布版本号发送至 `@artalk/artalk` COPR 项目并等待构建结果。COPR 使用 `dist/fedora` 分支上的脚本以及对应的 `artalk_ui.tar.gz` Release 产物。请在 GitHub Actions secrets 中将 `COPR_BUILD_WEBHOOK_URL` 设置为该项目的 Custom webhook 基础 URL。
+
+若需为已有版本构建 RPM，请使用该版本号运行 **Build and Publish** 工作流，勾选 `rpm` 并关闭 **Dry run**。这会保留现有的 Release 标签，并跳过 npm 与 Docker 发布；开启 Dry run 时不会请求 COPR。如果请求超时，请在重试前先检查 COPR 的构建历史。
+
 以下部分提供了更详细的开发工作流程信息。
 
 ## 项目结构

@@ -7,6 +7,7 @@ import (
 	"github.com/artalkjs/artalk/v2/internal/log"
 	"github.com/artalkjs/artalk/v2/server/common"
 	"github.com/gofiber/fiber/v2"
+	"strings"
 )
 
 type RequestAuthEmailLogin struct {
@@ -37,6 +38,8 @@ func AuthEmailLogin(app *core.App, router fiber.Router) {
 			return resp
 		}
 
+		p.Email = strings.ToLower(strings.TrimSpace(p.Email))
+
 		findUser := func(email string) (user entity.User) {
 			users := app.Dao().FindUsersByEmail(email)
 			if len(users) == 0 {
@@ -60,7 +63,7 @@ func AuthEmailLogin(app *core.App, router fiber.Router) {
 
 			// Check password
 			if !user.CheckPassword(p.Password) {
-				return common.RespError(c, 401, i18n.T("Password is incorrect"))
+				return common.RespError(c, 401, i18n.T("Incorrect password"))
 			}
 		} else {
 			return common.RespError(c, 400, "Password or code is required")
@@ -74,12 +77,12 @@ func AuthEmailLogin(app *core.App, router fiber.Router) {
 		jwtToken, err := common.LoginGetUserToken(user, app.Conf().AppKey, app.Conf().LoginTimeout)
 		if err != nil {
 			log.Error("[LoginGetUserToken] ", err)
-			return common.RespError(c, 500, i18n.T("Login failed"))
+			return common.RespError(c, 500, i18n.T("Sign-in failed"))
 		}
 
 		return common.RespData(c, ResponseUserLogin{
 			Token: jwtToken,
-			User:  app.Dao().CookUser(&user),
+			User:  app.Dao().BuildUserDTO(&user),
 		})
 	}))
 }

@@ -255,7 +255,7 @@ const docTemplate = `{
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "Get all users with same email, if there are more than one user with same email, need merge",
+                "description": "Check whether guest data can be claimed by the signed-in account.",
                 "produces": [
                     "application/json"
                 ],
@@ -315,7 +315,7 @@ const docTemplate = `{
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "This function is to solve the problem of multiple users with the same email address, should be called after user login and then check, and perform data merge.",
+                "description": "Move guest activity to the signed-in account after verifying its email code or, for an administrator, its password.",
                 "consumes": [
                     "application/json"
                 ],
@@ -347,6 +347,42 @@ const docTemplate = `{
                     },
                     "400": {
                         "description": "Bad Request",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/handler.Map"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "msg": {
+                                            "type": "string"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/handler.Map"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "msg": {
+                                            "type": "string"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "429": {
+                        "description": "Too Many Requests",
                         "schema": {
                             "allOf": [
                                 {
@@ -1218,7 +1254,12 @@ const docTemplate = `{
         },
         "/notifies": {
             "get": {
-                "description": "Get a list of notifies for user",
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "description": "Get unread notifications owned by the authenticated user or anonymous comment credential",
                 "consumes": [
                     "application/json"
                 ],
@@ -1294,7 +1335,12 @@ const docTemplate = `{
         },
         "/notifies/read": {
             "post": {
-                "description": "Mark all notifies as read for user",
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "description": "Mark owned notifications as read using a login or anonymous comment credential",
                 "consumes": [
                     "application/json"
                 ],
@@ -1326,6 +1372,24 @@ const docTemplate = `{
                     },
                     "400": {
                         "description": "Bad Request",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/handler.Map"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "msg": {
+                                            "type": "string"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
                         "schema": {
                             "allOf": [
                                 {
@@ -1474,6 +1538,12 @@ const docTemplate = `{
                 "summary": "Get Page List",
                 "operationId": "GetPages",
                 "parameters": [
+                    {
+                        "type": "boolean",
+                        "description": "Only include pages with comments (including pending comments)",
+                        "name": "has_comments",
+                        "in": "query"
+                    },
                     {
                         "type": "integer",
                         "description": "The limit for pagination",
@@ -3976,7 +4046,62 @@ const docTemplate = `{
             "type": "object",
             "additionalProperties": true
         },
-        "entity.CookedComment": {
+        "entity.AdminUserDTO": {
+            "type": "object",
+            "required": [
+                "badge_color",
+                "badge_name",
+                "comment_count",
+                "email",
+                "id",
+                "is_admin",
+                "is_in_conf",
+                "last_ip",
+                "last_ua",
+                "link",
+                "name",
+                "receive_email"
+            ],
+            "properties": {
+                "badge_color": {
+                    "type": "string"
+                },
+                "badge_name": {
+                    "type": "string"
+                },
+                "comment_count": {
+                    "type": "integer"
+                },
+                "email": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "integer"
+                },
+                "is_admin": {
+                    "type": "boolean"
+                },
+                "is_in_conf": {
+                    "type": "boolean"
+                },
+                "last_ip": {
+                    "type": "string"
+                },
+                "last_ua": {
+                    "type": "string"
+                },
+                "link": {
+                    "type": "string"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "receive_email": {
+                    "type": "boolean"
+                }
+            }
+        },
+        "entity.CommentDTO": {
             "type": "object",
             "required": [
                 "badge_color",
@@ -4078,7 +4203,7 @@ const docTemplate = `{
                 }
             }
         },
-        "entity.CookedNotify": {
+        "entity.NotifyDTO": {
             "type": "object",
             "required": [
                 "comment_id",
@@ -4109,7 +4234,7 @@ const docTemplate = `{
                 }
             }
         },
-        "entity.CookedPage": {
+        "entity.PageDTO": {
             "type": "object",
             "required": [
                 "admin_only",
@@ -4156,7 +4281,7 @@ const docTemplate = `{
                 }
             }
         },
-        "entity.CookedSite": {
+        "entity.SiteDTO": {
             "type": "object",
             "required": [
                 "first_url",
@@ -4186,7 +4311,7 @@ const docTemplate = `{
                 }
             }
         },
-        "entity.CookedUser": {
+        "entity.UserDTO": {
             "type": "object",
             "required": [
                 "badge_color",
@@ -4213,61 +4338,6 @@ const docTemplate = `{
                 },
                 "is_admin": {
                     "type": "boolean"
-                },
-                "link": {
-                    "type": "string"
-                },
-                "name": {
-                    "type": "string"
-                },
-                "receive_email": {
-                    "type": "boolean"
-                }
-            }
-        },
-        "entity.CookedUserForAdmin": {
-            "type": "object",
-            "required": [
-                "badge_color",
-                "badge_name",
-                "comment_count",
-                "email",
-                "id",
-                "is_admin",
-                "is_in_conf",
-                "last_ip",
-                "last_ua",
-                "link",
-                "name",
-                "receive_email"
-            ],
-            "properties": {
-                "badge_color": {
-                    "type": "string"
-                },
-                "badge_name": {
-                    "type": "string"
-                },
-                "comment_count": {
-                    "type": "integer"
-                },
-                "email": {
-                    "type": "string"
-                },
-                "id": {
-                    "type": "integer"
-                },
-                "is_admin": {
-                    "type": "boolean"
-                },
-                "is_in_conf": {
-                    "type": "boolean"
-                },
-                "last_ip": {
-                    "type": "string"
-                },
-                "last_ua": {
-                    "type": "string"
                 },
                 "link": {
                     "type": "string"
@@ -4724,7 +4794,16 @@ const docTemplate = `{
                 "user_name"
             ],
             "properties": {
+                "code": {
+                    "description": "Email verification code for regular users",
+                    "type": "string"
+                },
+                "password": {
+                    "description": "Current password for administrators",
+                    "type": "string"
+                },
                 "user_name": {
+                    "description": "The signed-in user's name",
                     "type": "string"
                 }
             }
@@ -4816,7 +4895,7 @@ const docTemplate = `{
                 "users": {
                     "type": "array",
                     "items": {
-                        "$ref": "#/definitions/entity.CookedUserForAdmin"
+                        "$ref": "#/definitions/entity.AdminUserDTO"
                     }
                 }
             }
@@ -4844,7 +4923,7 @@ const docTemplate = `{
                     "type": "integer"
                 },
                 "user_token": {
-                    "description": "Empty if login user is target user no need to re-login",
+                    "description": "The current session token",
                     "type": "string"
                 }
             }
@@ -5002,7 +5081,7 @@ const docTemplate = `{
                     "description": "The comment detail",
                     "allOf": [
                         {
-                            "$ref": "#/definitions/entity.CookedComment"
+                            "$ref": "#/definitions/entity.CommentDTO"
                         }
                     ]
                 },
@@ -5010,7 +5089,7 @@ const docTemplate = `{
                     "description": "The reply comment if exists (like reply)",
                     "allOf": [
                         {
-                            "$ref": "#/definitions/entity.CookedComment"
+                            "$ref": "#/definitions/entity.CommentDTO"
                         }
                     ]
                 }
@@ -5027,14 +5106,14 @@ const docTemplate = `{
                 "comments": {
                     "type": "array",
                     "items": {
-                        "$ref": "#/definitions/entity.CookedComment"
+                        "$ref": "#/definitions/entity.CommentDTO"
                     }
                 },
                 "count": {
                     "type": "integer"
                 },
                 "page": {
-                    "$ref": "#/definitions/entity.CookedPage"
+                    "$ref": "#/definitions/entity.PageDTO"
                 },
                 "roots_count": {
                     "type": "integer"
@@ -5153,6 +5232,9 @@ const docTemplate = `{
                 "anonymous": {
                     "type": "boolean"
                 },
+                "callback_origin": {
+                    "type": "string"
+                },
                 "providers": {
                     "type": "array",
                     "items": {
@@ -5191,7 +5273,7 @@ const docTemplate = `{
                 "notifies": {
                     "type": "array",
                     "items": {
-                        "$ref": "#/definitions/entity.CookedNotify"
+                        "$ref": "#/definitions/entity.NotifyDTO"
                     }
                 }
             }
@@ -5283,7 +5365,7 @@ const docTemplate = `{
                 "pages": {
                     "type": "array",
                     "items": {
-                        "$ref": "#/definitions/entity.CookedPage"
+                        "$ref": "#/definitions/entity.PageDTO"
                     }
                 }
             }
@@ -5418,7 +5500,7 @@ const docTemplate = `{
                 "sites": {
                     "type": "array",
                     "items": {
-                        "$ref": "#/definitions/entity.CookedSite"
+                        "$ref": "#/definitions/entity.SiteDTO"
                     }
                 }
             }
@@ -5566,14 +5648,14 @@ const docTemplate = `{
                 "notifies": {
                     "type": "array",
                     "items": {
-                        "$ref": "#/definitions/entity.CookedNotify"
+                        "$ref": "#/definitions/entity.NotifyDTO"
                     }
                 },
                 "notifies_count": {
                     "type": "integer"
                 },
                 "user": {
-                    "$ref": "#/definitions/entity.CookedUser"
+                    "$ref": "#/definitions/entity.UserDTO"
                 }
             }
         },
@@ -5584,7 +5666,7 @@ const docTemplate = `{
             ],
             "properties": {
                 "user": {
-                    "$ref": "#/definitions/entity.CookedUser"
+                    "$ref": "#/definitions/entity.UserDTO"
                 }
             }
         },
@@ -5599,7 +5681,7 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "user": {
-                    "$ref": "#/definitions/entity.CookedUser"
+                    "$ref": "#/definitions/entity.UserDTO"
                 }
             }
         },

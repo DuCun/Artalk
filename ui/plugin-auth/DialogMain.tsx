@@ -33,7 +33,7 @@ export const DialogMain = (props: DialogMainProps) => {
         }),
       )
       .catch((e) => {
-        alert('Failed to fetch login methods: ' + e.message)
+        alert('Failed to load sign-in methods: ' + e.message)
         onClose()
         return []
       })
@@ -53,7 +53,7 @@ export const DialogMain = (props: DialogMainProps) => {
         if (data.need_merge) {
           setTimeout(() => {
             createLayer(ctx).show((layer) => (
-              <DialogMerge ctx={ctx} onClose={() => layer.destroy()} usernames={data.user_names} />
+              <DialogMerge ctx={ctx} onClose={() => layer.destroy()} />
             ))
           }, 500)
         }

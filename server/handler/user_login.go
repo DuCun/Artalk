@@ -17,8 +17,8 @@ type ParamsUserLogin struct {
 }
 
 type ResponseUserLogin struct {
-	Token string            `json:"token"`
-	User  entity.CookedUser `json:"user"`
+	Token string         `json:"token"`
+	User  entity.UserDTO `json:"user"`
 }
 
 // @Id           Login
@@ -74,18 +74,18 @@ func UserLogin(app *core.App, router fiber.Router) {
 
 		// 密码验证
 		if !user.CheckPassword(p.Password) {
-			return common.RespError(c, 401, i18n.T("Password is incorrect"))
+			return common.RespError(c, 401, i18n.T("Incorrect password"))
 		}
 
 		jwtToken, err := common.LoginGetUserToken(user, app.Conf().AppKey, app.Conf().LoginTimeout)
 		if err != nil {
 			log.Error("[LoginGetUserToken] ", err)
-			return common.RespError(c, 500, i18n.T("Login failed"))
+			return common.RespError(c, 500, i18n.T("Sign-in failed"))
 		}
 
 		return common.RespData(c, ResponseUserLogin{
 			Token: jwtToken,
-			User:  app.Dao().CookUser(&user),
+			User:  app.Dao().BuildUserDTO(&user),
 		})
 	}))
 }

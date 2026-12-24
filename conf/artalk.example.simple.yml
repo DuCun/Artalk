@@ -37,6 +37,9 @@ cache:
     password: ""
     db: 0
 trusted_domains: []
+
+# Auto-fetch page titles (disabled by default for security; manual fetching stays available)
+page_title_auto_fetch: false
 ssl:
   enabled: false
   cert_path: ""
@@ -80,6 +83,10 @@ captcha:
   geetest:
     captcha_id: ""
     captcha_key: ""
+  capjs:
+    key_id: ""
+    secret_key: ""
+    api_endpoint: ""
 img_upload:
   enabled: true
   path: ./data/artalk-img/
@@ -94,7 +101,7 @@ email:
   send_type: smtp
   send_name: "{{reply_nick}}"
   send_addr: noreply@example.com
-  mail_subject: "[{{site_name}}] You got a reply from @{{reply_nick}}"
+  mail_subject: "[{{site_name}}] You received a reply from @{{reply_nick}}"
   mail_tpl: default
   smtp:
     host: smtp.qq.com
@@ -115,7 +122,7 @@ admin_notify:
   noise_mode: false
   email:
     enabled: true
-    mail_subject: '[{{site_name}}] Post "{{page_title}}" has new a comment'
+    mail_subject: '[{{site_name}}] New comment on "{{page_title}}"'
     mail_tpl: ""
   telegram:
     enabled: false
@@ -168,6 +175,8 @@ auth:
     enabled: false
     client_id: ""
     client_secret: ""
+    # Server URL (leave empty for https://gitea.com, supports ports and subpaths)
+    site_url: ""
   google:
     enabled: false
     client_id: ""
@@ -224,6 +233,11 @@ auth:
     client_id: ""
     client_secret: ""
     domain: ""
+  okta:
+    enabled: false
+    client_id: ""
+    client_secret: ""
+    issuer: ""
   sso:
     enabled: false
     issuer: ""

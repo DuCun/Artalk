@@ -18,7 +18,7 @@ func NewUpgradeCommand() *cobra.Command {
 		Use:     "upgrade",
 		Aliases: []string{"update"},
 		Short:   "Upgrade to the latest version",
-		Long:    "Upgrade Artalk to the latest version, \n update source is GitHub Releases, \n update need to restart Artalk to take effect.",
+		Long:    "Upgrade Artalk to the latest version from GitHub Releases.\nRestart Artalk after upgrading for the new version to take effect.",
 		Args:    cobra.NoArgs,
 		Run: func(cmd *cobra.Command, args []string) {
 			log.Info(i18n.T("Checking for updates") + "...")
@@ -27,11 +27,15 @@ func NewUpgradeCommand() *cobra.Command {
 			if err != nil {
 				log.Fatal("Error occurred while detecting version: ", err)
 			}
+			if !found {
+				log.Info("No compatible release found")
+				return
+			}
 
 			ignoreVersionCheck, _ := cmd.Flags().GetBool("force")
 			if !ignoreVersionCheck {
 				v := semver.MustParse(strings.TrimPrefix(config.Version, "v"))
-				if !found || latest.Version.LTE(v) {
+				if latest.Version.LTE(v) {
 					log.Info(i18n.T("Current version is the latest") + " (v" + v.String() + ")")
 					return
 				}

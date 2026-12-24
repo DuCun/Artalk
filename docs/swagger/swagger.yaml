@@ -49,7 +49,47 @@ definitions:
   common.Map:
     additionalProperties: true
     type: object
-  entity.CookedComment:
+  entity.AdminUserDTO:
+    properties:
+      badge_color:
+        type: string
+      badge_name:
+        type: string
+      comment_count:
+        type: integer
+      email:
+        type: string
+      id:
+        type: integer
+      is_admin:
+        type: boolean
+      is_in_conf:
+        type: boolean
+      last_ip:
+        type: string
+      last_ua:
+        type: string
+      link:
+        type: string
+      name:
+        type: string
+      receive_email:
+        type: boolean
+    required:
+    - badge_color
+    - badge_name
+    - comment_count
+    - email
+    - id
+    - is_admin
+    - is_in_conf
+    - last_ip
+    - last_ua
+    - link
+    - name
+    - receive_email
+    type: object
+  entity.CommentDTO:
     properties:
       badge_color:
         type: string
@@ -124,7 +164,7 @@ definitions:
     - vote_down
     - vote_up
     type: object
-  entity.CookedNotify:
+  entity.NotifyDTO:
     properties:
       comment_id:
         type: integer
@@ -146,7 +186,7 @@ definitions:
     - read_link
     - user_id
     type: object
-  entity.CookedPage:
+  entity.PageDTO:
     properties:
       admin_only:
         type: boolean
@@ -180,7 +220,7 @@ definitions:
     - vote_down
     - vote_up
     type: object
-  entity.CookedSite:
+  entity.SiteDTO:
     properties:
       first_url:
         type: string
@@ -201,7 +241,7 @@ definitions:
     - urls
     - urls_raw
     type: object
-  entity.CookedUser:
+  entity.UserDTO:
     properties:
       badge_color:
         type: string
@@ -225,46 +265,6 @@ definitions:
     - email
     - id
     - is_admin
-    - link
-    - name
-    - receive_email
-    type: object
-  entity.CookedUserForAdmin:
-    properties:
-      badge_color:
-        type: string
-      badge_name:
-        type: string
-      comment_count:
-        type: integer
-      email:
-        type: string
-      id:
-        type: integer
-      is_admin:
-        type: boolean
-      is_in_conf:
-        type: boolean
-      last_ip:
-        type: string
-      last_ua:
-        type: string
-      link:
-        type: string
-      name:
-        type: string
-      receive_email:
-        type: boolean
-    required:
-    - badge_color
-    - badge_name
-    - comment_count
-    - email
-    - id
-    - is_admin
-    - is_in_conf
-    - last_ip
-    - last_ua
     - link
     - name
     - receive_email
@@ -589,7 +589,14 @@ definitions:
     type: object
   handler.RequestAuthDataMergeApply:
     properties:
+      code:
+        description: Email verification code for regular users
+        type: string
+      password:
+        description: Current password for administrators
+        type: string
       user_name:
+        description: The signed-in user's name
         type: string
     required:
     - user_name
@@ -649,7 +656,7 @@ definitions:
         type: integer
       users:
         items:
-          $ref: '#/definitions/entity.CookedUserForAdmin'
+          $ref: '#/definitions/entity.AdminUserDTO'
         type: array
     required:
     - count
@@ -666,7 +673,7 @@ definitions:
       update_votes_count:
         type: integer
       user_token:
-        description: Empty if login user is target user no need to re-login
+        description: The current session token
         type: string
     required:
     - deleted_user_count
@@ -780,11 +787,11 @@ definitions:
     properties:
       comment:
         allOf:
-        - $ref: '#/definitions/entity.CookedComment'
+        - $ref: '#/definitions/entity.CommentDTO'
         description: The comment detail
       reply_comment:
         allOf:
-        - $ref: '#/definitions/entity.CookedComment'
+        - $ref: '#/definitions/entity.CommentDTO'
         description: The reply comment if exists (like reply)
     required:
     - comment
@@ -794,12 +801,12 @@ definitions:
     properties:
       comments:
         items:
-          $ref: '#/definitions/entity.CookedComment'
+          $ref: '#/definitions/entity.CommentDTO'
         type: array
       count:
         type: integer
       page:
-        $ref: '#/definitions/entity.CookedPage'
+        $ref: '#/definitions/entity.PageDTO'
       roots_count:
         type: integer
     required:
@@ -886,6 +893,8 @@ definitions:
     properties:
       anonymous:
         type: boolean
+      callback_origin:
+        type: string
       providers:
         items:
           $ref: '#/definitions/auth.AuthProviderInfo'
@@ -912,7 +921,7 @@ definitions:
         type: integer
       notifies:
         items:
-          $ref: '#/definitions/entity.CookedNotify'
+          $ref: '#/definitions/entity.NotifyDTO'
         type: array
     required:
     - count
@@ -978,7 +987,7 @@ definitions:
         type: integer
       pages:
         items:
-          $ref: '#/definitions/entity.CookedPage'
+          $ref: '#/definitions/entity.PageDTO'
         type: array
     required:
     - count
@@ -1071,7 +1080,7 @@ definitions:
         type: integer
       sites:
         items:
-          $ref: '#/definitions/entity.CookedSite'
+          $ref: '#/definitions/entity.SiteDTO'
         type: array
     required:
     - count
@@ -1173,12 +1182,12 @@ definitions:
         type: boolean
       notifies:
         items:
-          $ref: '#/definitions/entity.CookedNotify'
+          $ref: '#/definitions/entity.NotifyDTO'
         type: array
       notifies_count:
         type: integer
       user:
-        $ref: '#/definitions/entity.CookedUser'
+        $ref: '#/definitions/entity.UserDTO'
     required:
     - is_login
     - notifies
@@ -1188,7 +1197,7 @@ definitions:
   handler.ResponseUserInfoUpdate:
     properties:
       user:
-        $ref: '#/definitions/entity.CookedUser'
+        $ref: '#/definitions/entity.UserDTO'
     required:
     - user
     type: object
@@ -1197,7 +1206,7 @@ definitions:
       token:
         type: string
       user:
-        $ref: '#/definitions/entity.CookedUser'
+        $ref: '#/definitions/entity.UserDTO'
     required:
     - token
     - user
@@ -1412,8 +1421,7 @@ paths:
       - Auth
   /auth/merge:
     get:
-      description: Get all users with same email, if there are more than one user
-        with same email, need merge
+      description: Check whether guest data can be claimed by the signed-in account.
       operationId: CheckDataMerge
       produces:
       - application/json
@@ -1448,9 +1456,8 @@ paths:
     post:
       consumes:
       - application/json
-      description: This function is to solve the problem of multiple users with the
-        same email address, should be called after user login and then check, and
-        perform data merge.
+      description: Move guest activity to the signed-in account after verifying its
+        email code or, for an administrator, its password.
       operationId: ApplyDataMerge
       parameters:
       - description: The data
@@ -1468,6 +1475,24 @@ paths:
             $ref: '#/definitions/handler.ResponseAuthDataMergeApply'
         "400":
           description: Bad Request
+          schema:
+            allOf:
+            - $ref: '#/definitions/handler.Map'
+            - properties:
+                msg:
+                  type: string
+              type: object
+        "403":
+          description: Forbidden
+          schema:
+            allOf:
+            - $ref: '#/definitions/handler.Map'
+            - properties:
+                msg:
+                  type: string
+              type: object
+        "429":
+          description: Too Many Requests
           schema:
             allOf:
             - $ref: '#/definitions/handler.Map'
@@ -1981,7 +2006,8 @@ paths:
     get:
       consumes:
       - application/json
-      description: Get a list of notifies for user
+      description: Get unread notifications owned by the authenticated user or anonymous
+        comment credential
       operationId: GetNotifies
       parameters:
       - description: The user name
@@ -2019,6 +2045,8 @@ paths:
                 msg:
                   type: string
               type: object
+      security:
+      - ApiKeyAuth: []
       summary: Get Notifies
       tags:
       - Notify
@@ -2078,7 +2106,8 @@ paths:
     post:
       consumes:
       - application/json
-      description: Mark all notifies as read for user
+      description: Mark owned notifications as read using a login or anonymous comment
+        credential
       operationId: MarkAllNotifyRead
       parameters:
       - description: The options
@@ -2103,6 +2132,15 @@ paths:
                 msg:
                   type: string
               type: object
+        "401":
+          description: Unauthorized
+          schema:
+            allOf:
+            - $ref: '#/definitions/handler.Map'
+            - properties:
+                msg:
+                  type: string
+              type: object
         "500":
           description: Internal Server Error
           schema:
@@ -2112,6 +2150,8 @@ paths:
                 msg:
                   type: string
               type: object
+      security:
+      - ApiKeyAuth: []
       summary: Mark All Notifies as Read
       tags:
       - Notify
@@ -2122,6 +2162,10 @@ paths:
       description: Get a list of pages by some conditions
       operationId: GetPages
       parameters:
+      - description: Only include pages with comments (including pending comments)
+        in: query
+        name: has_comments
+        type: boolean
       - description: The limit for pagination
         in: query
         name: limit

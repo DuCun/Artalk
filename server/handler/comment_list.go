@@ -1,8 +1,6 @@
 package handler
 
 import (
-	"errors"
-
 	"github.com/artalkjs/artalk/v2/internal/core"
 	"github.com/artalkjs/artalk/v2/internal/dao"
 	"github.com/artalkjs/artalk/v2/internal/entity"
@@ -33,10 +31,10 @@ type ParamsCommentList struct {
 }
 
 type ResponseCommentList struct {
-	Comments   []entity.CookedComment `json:"comments"`
-	Count      int64                  `json:"count"`
-	RootsCount int64                  `json:"roots_count"`
-	Page       *entity.CookedPage     `json:"page,omitempty"`
+	Comments   []entity.CommentDTO `json:"comments"`
+	Count      int64               `json:"count"`
+	RootsCount int64               `json:"roots_count"`
+	Page       *entity.PageDTO     `json:"page,omitempty"`
 }
 
 // @Id           GetComments
@@ -58,21 +56,18 @@ func CommentList(app *core.App, router fiber.Router) {
 		}
 
 		// Get current user
-		user, err := common.GetUserByReq(app, c)
-		if errors.Is(err, common.ErrTokenNotProvided) {
-			// If not login, find user by name and email
-			user = app.Dao().FindUser(p.Name, p.Email)
-
-			// If user is admin, but not login yet, clear user
-			if user.IsAdmin {
-				user = entity.User{}
-			}
-		}
+		// A name/email pair is public metadata, not proof of authorship.
+		user, _ := common.GetUserByReq(app, c)
 
 		// Query scope
 		scope := cog.ScopePage
 		if p.Scope != "" {
 			scope = cog.Scope(p.Scope)
+		}
+		switch scope {
+		case cog.ScopePage, cog.ScopeUser, cog.ScopeSite:
+		default:
+			return common.RespError(c, 400, "Invalid comment scope")
 		}
 
 		// if query scope is page, check page exist
@@ -84,7 +79,8 @@ func CommentList(app *core.App, router fiber.Router) {
 
 		// Query options
 		queryOpts := cog.QueryOptions{
-			User: user,
+			User:           user,
+			GuestTokenHash: common.GuestTokenHash(c),
 
 			Scope: scope,
 
@@ -133,7 +129,7 @@ func CommentList(app *core.App, router fiber.Router) {
 	})
 }
 
-func findPageData(dao *dao.Dao, pageKey string, siteName string) *entity.CookedPage {
+func findPageData(dao *dao.Dao, pageKey string, siteName string) *entity.PageDTO {
 	page := dao.FindPage(pageKey, siteName)
 	if page.IsEmpty() {
 		// If page not found, create a new one but not save it
@@ -142,12 +138,12 @@ func findPageData(dao *dao.Dao, pageKey string, siteName string) *entity.CookedP
 			SiteName: siteName,
 		}
 	}
-	cooked := dao.CookPage(&page)
-	return &cooked
+	pageDTO := dao.BuildPageDTO(&page)
+	return &pageDTO
 }
 
 // Find the IP region of each comment
-func findIPRegionForComments(app *core.App, comments []entity.CookedComment) []entity.CookedComment {
+func findIPRegionForComments(app *core.App, comments []entity.CommentDTO) []entity.CommentDTO {
 	if !app.Conf().IPRegion.Enabled {
 		return comments
 	}

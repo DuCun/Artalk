@@ -1,4 +1,5 @@
 import type { ArtalkPlugin } from '@/types'
+import { requestScope } from '@/lib/scope'
 import * as Utils from '@/lib/utils'
 
 export const Unread: ArtalkPlugin = (ctx) => {
@@ -29,11 +30,14 @@ export const Unread: ArtalkPlugin = (ctx) => {
   ctx.on('list-goto', (commentID) => {
     const notifyKey = Utils.getQueryParam('atk_notify_key')
     if (notifyKey) {
+      const snapshot = requestScope(ctx)
+      const active = () => !ctx.isDestroyed() && requestScope(ctx) === snapshot
       // mark as read
       ctx
         .getApi()
         .notifies.markNotifyRead(commentID, notifyKey)
         .then(() => {
+          if (!active()) return
           // remove from unread list
           ctx.getData().updateNotifies(
             ctx
@@ -41,6 +45,9 @@ export const Unread: ArtalkPlugin = (ctx) => {
               .getNotifies()
               .filter((o) => o.comment_id !== commentID),
           )
+        })
+        .catch((error) => {
+          if (active()) console.error(error)
         })
     }
   })

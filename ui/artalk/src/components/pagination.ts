@@ -26,7 +26,7 @@ export default class Pagination {
     return this.pageSize * (this.page - 1)
   }
   get maxPage(): number {
-    return Math.ceil(this.total / this.pageSize)
+    return Math.max(1, Math.ceil(this.total / this.pageSize))
   }
 
   public constructor(total: number, opts: PaginationOptions) {
@@ -39,7 +39,7 @@ export default class Pagination {
           <div class="atk-btn atk-btn-prev" aria-label="Previous page">
             <svg stroke="currentColor" fill="currentColor" stroke-width="0" viewBox="0 0 512 512" height="14px" width="14px" xmlns="http://www.w3.org/2000/svg"><path d="M217.9 256L345 129c9.4-9.4 9.4-24.6 0-33.9-9.4-9.4-24.6-9.3-34 0L167 239c-9.1 9.1-9.3 23.7-.7 33.1L310.9 417c4.7 4.7 10.9 7 17 7s12.3-2.3 17-7c9.4-9.4 9.4-24.6 0-33.9L217.9 256z"></path></svg>
           </div>
-          <input type="text" class="atk-input" aria-label="Enter the number of page" />
+          <input type="text" class="atk-input" aria-label="Page number" />
           <div class="atk-btn atk-btn-next" aria-label="Next page">
             <svg stroke="currentColor" fill="currentColor" stroke-width="0" viewBox="0 0 512 512" height="14px" width="14px" xmlns="http://www.w3.org/2000/svg"><path d="M294.1 256L167 129c-9.4-9.4-9.4-24.6 0-33.9s24.6-9.3 34 0L345 239c9.1 9.1 9.3 23.7.7 33.1L201.1 417c-4.7 4.7-10.9 7-17 7s-12.3-2.3-17-7c-9.4-9.4-9.4-24.6 0-33.9l127-127.1z"></path></svg>
           </div>
@@ -62,6 +62,7 @@ export default class Pagination {
   }
 
   public update(offset: number, total: number) {
+    window.clearTimeout(this.inputTimer)
     this.page = Math.ceil(offset / this.pageSize) + 1
     this.total = total
 
@@ -84,11 +85,7 @@ export default class Pagination {
         return
       }
       let page = Number(value)
-      if (Number.isNaN(page)) {
-        this.setInput(this.page)
-        return
-      }
-      if (page < 1) {
+      if (!Number.isInteger(page) || page < 1) {
         this.setInput(this.page)
         return
       }
@@ -168,6 +165,14 @@ export default class Pagination {
       // 回车
       this.input(true)
     }
+  }
+
+  /** @internal */
+  dispose() {
+    window.clearTimeout(this.inputTimer)
+    this.$input.oninput = this.$input.onkeydown = null
+    this.$prevBtn.onclick = this.$nextBtn.onclick = null
+    this.$el.remove()
   }
 
   /** 加载 */

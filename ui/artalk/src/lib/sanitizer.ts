@@ -1,4 +1,5 @@
 import DOMPurify from 'dompurify'
+import { htmlEncode } from './utils'
 
 const allowedTags = [
   'a',
@@ -67,9 +68,9 @@ const allowedAttributes = [
   ...new Set([...globalAttributes, ...Object.values(tagAttributes).flatMap((v) => [...v])]),
 ]
 const urlAttributes = new Set(['href', 'src', 'data-src'])
-const allowedSchemes = new Set(['http', 'https', 'mailto', 'data'])
+const allowedSchemes = new Set(['http', 'https', 'mailto'])
 
-function hasAllowedScheme(value: string): boolean {
+function hasAllowedURL(value: string, tag: string, attribute: string): boolean {
   // Browsers ignore ASCII control characters inside a URL scheme. Remove them
   // before checking so values such as "java\nscript:" cannot bypass the filter.
   const normalized = [...value]
@@ -79,6 +80,15 @@ function hasAllowedScheme(value: string): boolean {
     })
     .join('')
   const scheme = /^([a-z][a-z\d+.-]*):/i.exec(normalized)?.[1].toLowerCase()
+  if (scheme === 'data') {
+    // Inline data is only for raster images, including lazy-loaded images.
+    // Never allow navigable data documents or SVG/HTML payloads.
+    return (
+      tag === 'img' &&
+      (attribute === 'src' || attribute === 'data-src') &&
+      /^data:image\/(?:png|jpeg|gif|webp|avif|bmp)(?:;base64)?,/i.test(normalized)
+    )
+  }
   return !scheme || allowedSchemes.has(scheme)
 }
 
@@ -93,7 +103,10 @@ function filterAttributes(root: HTMLTemplateElement): void {
         continue
       }
 
-      if (urlAttributes.has(attribute.name) && !hasAllowedScheme(attribute.value)) {
+      if (
+        urlAttributes.has(attribute.name) &&
+        !hasAllowedURL(attribute.value, tag, attribute.name)
+      ) {
         element.removeAttribute(attribute.name)
       }
     }
@@ -113,15 +126,18 @@ function filterAttributes(root: HTMLTemplateElement): void {
 }
 
 export function sanitize(content: string): string {
+  if (ARTALK_LITE) return htmlEncode(content)
+
   // Keep Artalk's existing HTML allowlist while using a maintained, non-regex
-  // parser. The second pass enforces the original per-tag attribute rules.
+  // parser. The second pass enforces per-tag attributes and URL restrictions.
   const sanitized = DOMPurify.sanitize(content, {
     ALLOWED_TAGS: allowedTags,
     ALLOWED_ATTR: allowedAttributes,
     ALLOW_ARIA_ATTR: false,
     ALLOW_DATA_ATTR: false,
     ALLOW_UNKNOWN_PROTOCOLS: true,
-    ADD_DATA_URI_TAGS: ['a'],
+    // Validate lazy image URLs in the same second pass as img[src].
+    ADD_URI_SAFE_ATTR: ['data-src'],
   })
   const template = document.createElement('template')
   template.innerHTML = sanitized

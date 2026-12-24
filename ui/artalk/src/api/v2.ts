@@ -37,7 +37,22 @@ export interface CommonJSONResult {
 
 export type CommonMap = Record<string, any>
 
-export interface EntityCookedComment {
+export interface EntityAdminUserDTO {
+  badge_color: string
+  badge_name: string
+  comment_count: number
+  email: string
+  id: number
+  is_admin: boolean
+  is_in_conf: boolean
+  last_ip: string
+  last_ua: string
+  link: string
+  name: string
+  receive_email: boolean
+}
+
+export interface EntityCommentDTO {
   badge_color: string
   badge_name: string
   content: string
@@ -64,7 +79,7 @@ export interface EntityCookedComment {
   vote_up: number
 }
 
-export interface EntityCookedNotify {
+export interface EntityNotifyDTO {
   comment_id: number
   id: number
   is_emailed: boolean
@@ -73,7 +88,7 @@ export interface EntityCookedNotify {
   user_id: number
 }
 
-export interface EntityCookedPage {
+export interface EntityPageDTO {
   admin_only: boolean
   date: string
   id: number
@@ -86,7 +101,7 @@ export interface EntityCookedPage {
   vote_up: number
 }
 
-export interface EntityCookedSite {
+export interface EntitySiteDTO {
   first_url: string
   id: number
   name: string
@@ -94,27 +109,12 @@ export interface EntityCookedSite {
   urls_raw: string
 }
 
-export interface EntityCookedUser {
+export interface EntityUserDTO {
   badge_color: string
   badge_name: string
   email: string
   id: number
   is_admin: boolean
-  link: string
-  name: string
-  receive_email: boolean
-}
-
-export interface EntityCookedUserForAdmin {
-  badge_color: string
-  badge_name: string
-  comment_count: number
-  email: string
-  id: number
-  is_admin: boolean
-  is_in_conf: boolean
-  last_ip: string
-  last_ua: string
   link: string
   name: string
   receive_email: boolean
@@ -312,6 +312,11 @@ export interface HandlerParamsVoteCreate {
 }
 
 export interface HandlerRequestAuthDataMergeApply {
+  /** Email verification code for regular users */
+  code?: string
+  /** Current password for administrators */
+  password?: string
+  /** The signed-in user's name */
   user_name: string
 }
 
@@ -342,7 +347,7 @@ export interface HandlerRequestUserInfoUpdate {
 
 export interface HandlerResponseAdminUserList {
   count: number
-  users: EntityCookedUserForAdmin[]
+  users: EntityAdminUserDTO[]
 }
 
 export interface HandlerResponseAuthDataMergeApply {
@@ -350,7 +355,7 @@ export interface HandlerResponseAuthDataMergeApply {
   update_comments_count: number
   update_notifies_count: number
   update_votes_count: number
-  /** Empty if login user is target user no need to re-login */
+  /** The current session token */
   user_token: string
 }
 
@@ -396,15 +401,15 @@ export interface HandlerResponseCommentCreate {
 
 export interface HandlerResponseCommentGet {
   /** The comment detail */
-  comment: EntityCookedComment
+  comment: EntityCommentDTO
   /** The reply comment if exists (like reply) */
-  reply_comment: EntityCookedComment
+  reply_comment: EntityCommentDTO
 }
 
 export interface HandlerResponseCommentList {
-  comments: EntityCookedComment[]
+  comments: EntityCommentDTO[]
   count: number
-  page?: EntityCookedPage
+  page?: EntityPageDTO
   roots_count: number
 }
 
@@ -437,6 +442,7 @@ export interface HandlerResponseCommentUpdate {
 
 export interface HandlerResponseConfAuthProviders {
   anonymous: boolean
+  callback_origin?: string
   providers: AuthAuthProviderInfo[]
 }
 
@@ -449,7 +455,7 @@ export interface HandlerResponseConfDomain {
 
 export interface HandlerResponseNotifyList {
   count: number
-  notifies: EntityCookedNotify[]
+  notifies: EntityNotifyDTO[]
 }
 
 export interface HandlerResponsePageFetch {
@@ -478,7 +484,7 @@ export interface HandlerResponsePageFetchStatus {
 
 export interface HandlerResponsePageList {
   count: number
-  pages: EntityCookedPage[]
+  pages: EntityPageDTO[]
 }
 
 export interface HandlerResponsePagePV {
@@ -517,7 +523,7 @@ export interface HandlerResponseSiteCreate {
 
 export interface HandlerResponseSiteList {
   count: number
-  sites: EntityCookedSite[]
+  sites: EntitySiteDTO[]
 }
 
 export interface HandlerResponseSiteUpdate {
@@ -561,18 +567,18 @@ export interface HandlerResponseUserCreate {
 
 export interface HandlerResponseUserInfo {
   is_login: boolean
-  notifies: EntityCookedNotify[]
+  notifies: EntityNotifyDTO[]
   notifies_count: number
-  user: EntityCookedUser
+  user: EntityUserDTO
 }
 
 export interface HandlerResponseUserInfoUpdate {
-  user: EntityCookedUser
+  user: EntityUserDTO
 }
 
 export interface HandlerResponseUserLogin {
   token: string
-  user: EntityCookedUser
+  user: EntityUserDTO
 }
 
 export interface HandlerResponseUserStatus {
@@ -948,7 +954,7 @@ export class Api<SecurityDataType extends unknown> extends HttpClient<SecurityDa
       }),
 
     /**
- * @description Get all users with same email, if there are more than one user with same email, need merge
+ * @description Check whether guest data can be claimed by the signed-in account.
  *
  * @tags Auth
  * @name CheckDataMerge
@@ -980,7 +986,7 @@ export class Api<SecurityDataType extends unknown> extends HttpClient<SecurityDa
       }),
 
     /**
- * @description This function is to solve the problem of multiple users with the same email address, should be called after user login and then check, and perform data merge.
+ * @description Move guest activity to the signed-in account after verifying its email code or, for an administrator, its password.
  *
  * @tags Auth
  * @name ApplyDataMerge
@@ -992,6 +998,14 @@ export class Api<SecurityDataType extends unknown> extends HttpClient<SecurityDa
     msg?: string,
 
 })` Bad Request
+ * @response `403` `(HandlerMap & {
+    msg?: string,
+
+})` Forbidden
+ * @response `429` `(HandlerMap & {
+    msg?: string,
+
+})` Too Many Requests
  * @response `500` `(HandlerMap & {
     msg?: string,
 
@@ -1432,12 +1446,13 @@ export class Api<SecurityDataType extends unknown> extends HttpClient<SecurityDa
   }
   notifies = {
     /**
- * @description Get a list of notifies for user
+ * @description Get unread notifications owned by the authenticated user or anonymous comment credential
  *
  * @tags Notify
  * @name GetNotifies
  * @summary Get Notifies
  * @request GET:/notifies
+ * @secure
  * @response `200` `HandlerResponseNotifyList` OK
  * @response `400` `(HandlerMap & {
     msg?: string,
@@ -1466,23 +1481,29 @@ export class Api<SecurityDataType extends unknown> extends HttpClient<SecurityDa
         path: `/notifies`,
         method: 'GET',
         query: query,
+        secure: true,
         type: ContentType.Json,
         format: 'json',
         ...params,
       }),
 
     /**
- * @description Mark all notifies as read for user
+ * @description Mark owned notifications as read using a login or anonymous comment credential
  *
  * @tags Notify
  * @name MarkAllNotifyRead
  * @summary Mark All Notifies as Read
  * @request POST:/notifies/read
+ * @secure
  * @response `200` `HandlerMap` OK
  * @response `400` `(HandlerMap & {
     msg?: string,
 
 })` Bad Request
+ * @response `401` `(HandlerMap & {
+    msg?: string,
+
+})` Unauthorized
  * @response `500` `(HandlerMap & {
     msg?: string,
 
@@ -1498,6 +1519,7 @@ export class Api<SecurityDataType extends unknown> extends HttpClient<SecurityDa
         path: `/notifies/read`,
         method: 'POST',
         body: options,
+        secure: true,
         type: ContentType.Json,
         format: 'json',
         ...params,
@@ -1554,6 +1576,8 @@ export class Api<SecurityDataType extends unknown> extends HttpClient<SecurityDa
  */
     getPages: (
       query?: {
+        /** Only include pages with comments (including pending comments) */
+        has_comments?: boolean
         /** The limit for pagination */
         limit?: number
         /** The offset for pagination */

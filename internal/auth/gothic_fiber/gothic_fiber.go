@@ -62,16 +62,8 @@ func BeginAuthHandler(ctx *fiber.Ctx) error {
 // This state is sent to the provider and can be retrieved during the
 // callback.
 func SetState(ctx *fiber.Ctx) string {
-	state := ctx.Query("state")
-	if len(state) > 0 {
-		return state
-	}
-
-	// If a state query param is not passed in, generate a random
-	// base64-encoded nonce so that the state on the auth URL
-	// is unguessable, preventing CSRF attacks, as described in
-	//
-	// https://auth0.com/docs/protocols/oauth2/oauth-state#keep-reading
+	// Always generate a fresh server-side nonce to prevent CSRF attacks.
+	// Client-supplied ?state= is intentionally ignored.
 	nonceBytes := make([]byte, 64)
 	_, err := io.ReadFull(rand.Reader, nonceBytes)
 	if err != nil {
@@ -299,9 +291,7 @@ func StoreInSession(key string, value string, ctx *fiber.Ctx) error {
 		return err
 	}
 
-	// saved here
-	session.Save()
-	return nil
+	return session.Save()
 }
 
 // GetFromSession retrieves a previously-stored value from the session.

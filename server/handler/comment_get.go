@@ -9,8 +9,8 @@ import (
 )
 
 type ResponseCommentGet struct {
-	Comment      entity.CookedComment  `json:"comment"`       // The comment detail
-	ReplyComment *entity.CookedComment `json:"reply_comment"` // The reply comment if exists (like reply)
+	Comment      entity.CommentDTO  `json:"comment"`       // The comment detail
+	ReplyComment *entity.CommentDTO `json:"reply_comment"` // The reply comment if exists (like reply)
 }
 
 // @Id           GetComment
@@ -27,29 +27,39 @@ type ResponseCommentGet struct {
 func CommentGet(app *core.App, router fiber.Router) {
 	router.Get("/comments/:id", func(c *fiber.Ctx) error {
 		id, _ := c.ParamsInt("id")
+		user, err := common.GetUserByReq(app, c)
+		if err != nil {
+			user = entity.User{}
+		}
+		guestHash := common.GuestTokenHash(c)
+		canRead := func(comment entity.Comment) bool {
+			return !comment.IsEmpty() && (!comment.IsPending || user.IsAdmin ||
+				(user.ID != 0 && user.ID == comment.UserID) ||
+				(guestHash != "" && guestHash == comment.GuestTokenHash))
+		}
 
 		// Find comment by id
 		comment := app.Dao().FindComment(uint(id))
-		if comment.IsEmpty() {
+		if !canRead(comment) {
 			return common.RespError(c, 404, i18n.T("{{name}} not found", Map{"name": i18n.T("Comment")}))
 		}
 
 		// Find linked comment by id
-		var replyComment *entity.CookedComment
+		var replyComment *entity.CommentDTO
 		if comment.Rid != 0 {
 			rComment := app.Dao().FindComment(uint(comment.Rid))
-			if !comment.IsEmpty() {
-				rComment := app.Dao().CookComment(&rComment)
+			if canRead(rComment) {
+				rComment := app.Dao().BuildCommentDTO(&rComment)
 				rComment.Visible = false
 				replyComment = &rComment
 			}
 		}
 
-		cookedComment := app.Dao().CookComment(&comment)
-		cookedComment = fetchIPRegionForComment(app, cookedComment)
+		commentDTO := app.Dao().BuildCommentDTO(&comment)
+		commentDTO = fetchIPRegionForComment(app, commentDTO)
 
 		return common.RespData(c, ResponseCommentGet{
-			Comment:      cookedComment,
+			Comment:      commentDTO,
 			ReplyComment: replyComment,
 		})
 	})

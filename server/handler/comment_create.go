@@ -4,14 +4,17 @@ import (
 	"cmp"
 	"errors"
 	"fmt"
+	"strings"
 
 	"github.com/artalkjs/artalk/v2/internal/core"
+	"github.com/artalkjs/artalk/v2/internal/dao"
 	"github.com/artalkjs/artalk/v2/internal/entity"
 	"github.com/artalkjs/artalk/v2/internal/i18n"
 	"github.com/artalkjs/artalk/v2/internal/log"
 	"github.com/artalkjs/artalk/v2/internal/utils"
 	"github.com/artalkjs/artalk/v2/server/common"
 	"github.com/gofiber/fiber/v2"
+	"gorm.io/gorm"
 )
 
 type ParamsCommentCreate struct {
@@ -29,7 +32,7 @@ type ParamsCommentCreate struct {
 }
 
 type ResponseCommentCreate struct {
-	entity.CookedComment
+	entity.CommentDTO
 }
 
 // @Id           CreateComment
@@ -58,7 +61,8 @@ func CommentCreate(app *core.App, router fiber.Router) {
 			return common.RespError(c, 400, i18n.T("Invalid {{name}}", Map{"name": i18n.T("Link")}))
 		}
 
-		if _, ok, resp := common.CheckSiteExist(app, c, p.SiteName); !ok {
+		site, ok, resp := common.CheckSiteExist(app, c, p.SiteName)
+		if !ok {
 			return resp
 		}
 
@@ -71,12 +75,9 @@ func CommentCreate(app *core.App, router fiber.Router) {
 			isVerified = true // for display the verified badge
 		)
 
-		// Find or create page
-		page := app.Dao().FindCreatePage(p.PageKey, p.PageTitle, p.SiteName)
-		if page.Key == "" {
-			log.Error("[CommentCreate] FindCreatePage error")
-			return common.RespError(c, 500, i18n.T("Comment failed"))
-		}
+		// Read page permissions before validating the request. Rejected requests
+		// must not create empty pages.
+		page := app.Dao().FindPage(p.PageKey, p.SiteName)
 
 		// Check the page and the user is allowed to comment (admin only check)
 		if isAllowed, resp := isAllowComment(app, c, p.Name, p.Email, page.AdminOnly); !isAllowed {
@@ -91,7 +92,10 @@ func CommentCreate(app *core.App, router fiber.Router) {
 				return common.RespError(c, 404, i18n.T("{{name}} not found", Map{"name": i18n.T("Parent comment")}))
 			}
 			if parentComment.PageKey != p.PageKey {
-				return common.RespError(c, 400, "Inconsistent with the page_key of the parent comment")
+				return common.RespError(c, 400, "Parent comment belongs to a different page")
+			}
+			if parentComment.SiteName != site.Name && app.Dao().FindSite(parentComment.SiteName).ID != site.ID {
+				return common.RespError(c, 400, "Parent comment belongs to a different site")
 			}
 			if !parentComment.IsAllowReply() {
 				return common.RespError(c, 400, i18n.T("Cannot reply to this comment"))
@@ -104,11 +108,19 @@ func CommentCreate(app *core.App, router fiber.Router) {
 			// Anonymous user
 			isVerified = false
 			if user, err = getUpdateAnonymousUser(app, p.Name, p.Email, p.Link, ip, ua); err != nil {
+				if errors.Is(err, fiber.ErrForbidden) {
+					return common.RespError(c, 403, i18n.T("Admin access required"), Map{"need_login": true})
+				}
 				return common.RespError(c, 500, err.Error())
 			}
 		} else if err != nil {
 			// Login user error
 			log.Error("[CommentCreate] Get user error: ", err)
+			return common.RespError(c, 500, i18n.T("Comment failed"))
+		}
+
+		page = app.Dao().FindCreatePage(p.PageKey, p.PageTitle, p.SiteName)
+		if page.IsEmpty() {
 			return common.RespError(c, 500, i18n.T("Comment failed"))
 		}
 
@@ -131,6 +143,11 @@ func CommentCreate(app *core.App, router fiber.Router) {
 			IsVerified:  isVerified,
 		}
 
+		// Bind only this newly created anonymous comment, never the whole user.
+		if !isVerified {
+			comment.GuestTokenHash = common.GuestTokenHash(c)
+		}
+
 		// Set the default pending status
 		// (if not admin and the `PendingDefault` is enabled)
 		if !isAdmin && app.Conf().Moderator.PendingDefault {
@@ -138,9 +155,39 @@ func CommentCreate(app *core.App, router fiber.Router) {
 		}
 
 		// Save the comment
-		if err := app.Dao().CreateComment(&comment); err != nil {
+		saveComment := func() error {
+			if isVerified {
+				return app.Dao().CreateComment(&comment)
+			}
+			// The insert is provisional until we confirm the author is still a guest.
+			return app.Dao().Transaction(func(tx *dao.Dao) error {
+				if err := tx.CreateComment(&comment); err != nil {
+					return err
+				}
+				var current entity.User
+				err := tx.DB().Select("name", "email", "is_admin").First(&current, user.ID).Error
+				if errors.Is(err, gorm.ErrRecordNotFound) {
+					return fiber.ErrForbidden
+				}
+				if err != nil {
+					return err
+				}
+				if current.IsAdmin || current.Name != user.Name || current.Email != user.Email {
+					return fiber.ErrForbidden
+				}
+				return nil
+			})
+		}
+		if err := saveComment(); err != nil {
+			if errors.Is(err, fiber.ErrForbidden) {
+				return common.RespError(c, 403, i18n.T("Admin access required"), Map{"need_login": true})
+			}
 			log.Error("Save Comment error: ", err)
 			return common.RespError(c, 500, i18n.T("Comment failed"))
+		}
+
+		if !isVerified {
+			app.Dao().CacheAction(func(cache *dao.DaoCache) { cache.CommentCacheSave(&comment) })
 		}
 
 		// Async jobs after comment created
@@ -149,17 +196,17 @@ func CommentCreate(app *core.App, router fiber.Router) {
 		})
 
 		// Response the comment data
-		cookedComment := app.Dao().CookComment(&comment)
-		cookedComment = fetchIPRegionForComment(app, cookedComment)
+		commentDTO := app.Dao().BuildCommentDTO(&comment)
+		commentDTO = fetchIPRegionForComment(app, commentDTO)
 
 		return common.RespData(c, ResponseCommentCreate{
-			CookedComment: cookedComment,
+			CommentDTO: commentDTO,
 		})
 	}))
 }
 
 // Fetch IP Region for Comment
-func fetchIPRegionForComment(app *core.App, comment entity.CookedComment) entity.CookedComment {
+func fetchIPRegionForComment(app *core.App, comment entity.CommentDTO) entity.CommentDTO {
 	if app.Conf().IPRegion.Enabled {
 		if ipRegionService, err := core.AppService[*core.IPRegionService](app); err == nil {
 			comment.IPRegion = ipRegionService.Query(comment.IP)
@@ -184,7 +231,7 @@ func isAllowComment(app *core.App, c *fiber.Ctx, name string, email string, page
 	user, err := common.GetUserByReq(app, c)
 	if !errors.Is(err, common.ErrTokenNotProvided) && user.IsEmpty() {
 		// need_auth_login is a hook for frontend to show login modal (new Auth api)
-		return false, common.RespError(c, 401, i18n.T("Login required"), Map{"need_auth_login": true})
+		return false, common.RespError(c, 401, i18n.T("Sign-in is required"), Map{"need_auth_login": true})
 	}
 
 	return true, nil
@@ -202,10 +249,16 @@ func getUpdateAnonymousUser(app *core.App, name string, email string, link strin
 	}
 
 	// Create or find existing user
-	user, err := app.Dao().FindCreateUser(name, email, link)
+	user, err := app.Dao().FindCreateUserForAuth(name, email, link)
 	if err != nil {
 		log.Error("[CommentCreate] Create user error: ", err)
 		return entity.User{}, fmt.Errorf("anonymous user create error")
+	}
+
+	// The database collation can match names that Go's case folding treats as distinct.
+	// Authorize the resolved user before writing their profile or a comment.
+	if user.IsAdmin {
+		return entity.User{}, fiber.ErrForbidden
 	}
 
 	// Update anonymous user profile
@@ -215,11 +268,18 @@ func getUpdateAnonymousUser(app *core.App, name string, email string, link strin
 		user.LastIP = ip
 		user.LastUA = ua
 
-		// for modify the case of name but with the same name
-		user.Name = name
-		user.Email = email
+		if strings.EqualFold(user.Name, name) {
+			user.Name = name
+		}
+		user.Email = strings.TrimSpace(email)
 
-		app.Dao().UpdateUser(&user)
+		if err := app.Dao().UpdateGuestProfile(&user); err != nil {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return entity.User{}, fiber.ErrForbidden
+			}
+			log.Error("[CommentCreate] Update guest profile: ", err)
+			return entity.User{}, fmt.Errorf("anonymous user update error")
+		}
 	}
 
 	return user, nil
@@ -241,10 +301,8 @@ type commentCreatedJobsArguments struct {
 //  2. AntiSpam Check
 //  3. Send Notify (email, webhook, telegram, etc.)
 func commentCreatedJobs(app *core.App, comment entity.Comment, parentComment entity.Comment, args commentCreatedJobsArguments) {
-	// Page Update (if the original page title is empty and the URL is given)
-	if app.Dao().CookPage(&args.Page).URL != "" && args.Page.Title == "" {
-		go app.Dao().FetchPageFromURL(&args.Page)
-	}
+	// Automatic discovery is optional; administrator-triggered fetching is separate.
+	go autoFetchPageTitle(app, &args.Page)
 
 	// AntiSpam Check
 	if !args.IsAdmin { // if the user is an admin, skip the anti-spam check
@@ -269,4 +327,12 @@ func commentCreatedJobs(app *core.App, comment entity.Comment, parentComment ent
 	} else {
 		log.Error("[NotifyService] err: ", err)
 	}
+}
+
+// Keep the opt-in at the automatic entry point so manual admin fetches still work.
+func autoFetchPageTitle(app *core.App, page *entity.Page) {
+	if !app.Conf().PageTitleAutoFetch || page.Title != "" || app.Dao().BuildPageDTO(page).URL == "" {
+		return
+	}
+	_ = app.Dao().TryFetchPageFromURL(page, app.Conf().TrustedDomains...)
 }

@@ -1,6 +1,7 @@
 package dao_test
 
 import (
+	"errors"
 	"fmt"
 	"sync"
 	"sync/atomic"
@@ -8,8 +9,11 @@ import (
 	"time"
 
 	"github.com/artalkjs/artalk/v2/internal/dao"
+	"github.com/artalkjs/artalk/v2/internal/entity"
 	"github.com/artalkjs/artalk/v2/test"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+	"gorm.io/gorm"
 )
 
 func TestFindCreateSite(t *testing.T) {
@@ -27,7 +31,7 @@ func TestFindCreateSite(t *testing.T) {
 
 		findSite := app.Dao().FindSite(siteName)
 		assert.False(t, findSite.IsEmpty(), "找不到创建后的站点")
-		assert.Equal(t, app.Dao().CookSite(&result), app.Dao().CookSite(&findSite), "创建后的站点数据有问题")
+		assert.Equal(t, app.Dao().BuildSiteDTO(&result), app.Dao().BuildSiteDTO(&findSite), "创建后的站点数据有问题")
 	})
 
 	t.Run("Find Existed Site", func(t *testing.T) {
@@ -56,14 +60,14 @@ func TestFindCreatePage(t *testing.T) {
 
 		findPage := app.Dao().FindPage(pageKey, siteName)
 		assert.False(t, findPage.IsEmpty(), "找不到创建后的页面")
-		assert.Equal(t, app.Dao().CookPage(&result), app.Dao().CookPage(&findPage), "创建后的页面数据有问题")
+		assert.Equal(t, app.Dao().BuildPageDTO(&result), app.Dao().BuildPageDTO(&findPage), "创建后的页面数据有问题")
 	})
 
 	t.Run("Find Existed Page", func(t *testing.T) {
 		result := app.Dao().FindCreatePage("/test/1000.html", "", "Site A")
 		assert.False(t, result.IsEmpty())
 		findPage := app.Dao().FindPage("/test/1000.html", "Site A")
-		assert.Equal(t, app.Dao().CookPage(&findPage), app.Dao().CookPage(&result))
+		assert.Equal(t, app.Dao().BuildPageDTO(&findPage), app.Dao().BuildPageDTO(&result))
 	})
 
 	t.Run("Concurrent FindCreatePage", func(t *testing.T) {
@@ -126,7 +130,7 @@ func TestFindCreateUser(t *testing.T) {
 
 		findUser := app.Dao().FindUser(userName, userEmail)
 		assert.False(t, findUser.IsEmpty(), "找不到创建后的用户")
-		assert.Equal(t, app.Dao().CookUser(&result), app.Dao().CookUser(&findUser), "创建后的用户数据有问题")
+		assert.Equal(t, app.Dao().BuildUserDTO(&result), app.Dao().BuildUserDTO(&findUser), "创建后的用户数据有问题")
 	})
 
 	t.Run("Valid User Values", func(t *testing.T) {
@@ -159,6 +163,44 @@ func TestFindCreateUser(t *testing.T) {
 		assert.False(t, result.IsEmpty())
 		assert.Equal(t, app.Dao().FindUser("userA", "user_a@qwqaq.com"), result)
 	})
+}
+
+func TestFindCreateUserReadsCurrentRole(t *testing.T) {
+	app, err := test.NewTestApp()
+	require.NoError(t, err)
+	defer app.Cleanup()
+	d := app.Dao()
+	cache := newTestDaoCache(t)
+	defer cache.Close()
+	d.SetCache(cache)
+	reader, err := d.NewUser("Reader", "reader@example.org", "")
+	require.NoError(t, err)
+	require.False(t, d.FindUser(reader.Name, reader.Email).IsAdmin)
+	require.NoError(t, d.DB().Model(&reader).UpdateColumn("is_admin", true).Error)
+	cached, err := d.FindCreateUser(reader.Name, reader.Email, "")
+	require.NoError(t, err)
+	require.False(t, cached.IsAdmin)
+	current, err := d.FindCreateUserForAuth(reader.Name, reader.Email, "")
+	require.NoError(t, err)
+	require.Equal(t, reader.ID, current.ID)
+	require.True(t, current.IsAdmin)
+}
+
+func TestFindCreateUserStopsOnLookupError(t *testing.T) {
+	app, err := test.NewTestApp()
+	require.NoError(t, err)
+	defer app.Cleanup()
+	d := app.Dao()
+	lookupErr := errors.New("user lookup failed")
+	queries := d.DB().Callback().Query()
+	require.NoError(t, queries.Before("gorm:query").Register("test:lookup_error", func(tx *gorm.DB) { tx.AddError(lookupErr) }))
+	const email = "lookup-error@example.org"
+	_, err = d.FindCreateUserForAuth("Reader", email, "")
+	require.ErrorIs(t, err, lookupErr)
+	require.NoError(t, queries.Remove("test:lookup_error"))
+	var count int64
+	require.NoError(t, d.DB().Model(&entity.User{}).Where("email = ?", email).Count(&count).Error)
+	require.Zero(t, count)
 }
 
 type mockEntity struct {

@@ -10,6 +10,7 @@ import type {
 } from '@/types'
 import * as Utils from '@/lib/utils'
 import * as Ui from '@/lib/ui'
+import { pageScope, userScope } from '@/lib/scope'
 import type { Api } from '@/api'
 
 export interface SidebarLayerOptions {
@@ -24,6 +25,9 @@ export interface SidebarLayerOptions {
 }
 
 export class SidebarLayer implements ISidebarLayer {
+  private disposed = false
+  private visible = false
+  private retryTimer?: ReturnType<typeof setTimeout>
   private opts: SidebarLayerOptions
   public $el: HTMLElement
   public layer?: Layer
@@ -56,6 +60,9 @@ export class SidebarLayer implements ISidebarLayer {
 
   /** 显示 */
   public async show(conf: SidebarShowPayload = {}) {
+    if (this.disposed) return
+    this.visible = true
+    clearTimeout(this.animTimer)
     this.$el.style.transform = '' // 动画清除，防止二次打开失效
 
     // init layer
@@ -83,6 +90,8 @@ export class SidebarLayer implements ISidebarLayer {
     // 管理员身份验证 (若身份失效，弹出验证窗口)
     this.authCheck({
       onSuccess: () => this.show(conf), // retry show after auth check
+    }).catch((error) => {
+      if (!this.disposed) console.error('[ArtalkSidebar]', error)
     })
 
     // 执行滑动显示动画
@@ -96,31 +105,52 @@ export class SidebarLayer implements ISidebarLayer {
 
   /** 隐藏 */
   public hide() {
+    this.visible = false
     this.layer?.hide()
+  }
+
+  /** @internal */
+  public dispose() {
+    this.disposed = true
+    this.visible = false
+    clearTimeout(this.animTimer)
+    clearTimeout(this.retryTimer)
+    this.layer?.destroy()
+    this.$iframe?.remove()
   }
 
   // --------------------------------------------------
 
   private async authCheck(opts: { onSuccess: () => void }) {
+    const scope = () =>
+      `${pageScope(this.opts.getConf().get())}:${userScope(this.opts.getUser().getData(), false)}`
+    const current = scope()
+    const token = this.opts.getUser().getData().token
+    const active = () => !this.disposed && current === scope()
     const data = (
       await this.opts.getApi().user.getUserStatus({
         ...this.opts.getApi().getUserFields(),
       })
     ).data
+    if (!active() || !this.visible || token !== this.opts.getUser().getData().token) return
     if (data.is_admin && !data.is_login) {
       this.refreshWhenShow = true
 
       // show checker layer
-      this.opts.getCheckers().checkAdmin({
-        onSuccess: () => {
-          setTimeout(() => {
-            opts.onSuccess()
-          }, 500)
-        },
-        onCancel: () => {
-          this.hide()
-        },
-      })
+      this.opts
+        .getCheckers()
+        .checkAdmin({
+          onSuccess: () => {
+            const token = this.opts.getUser().getData().token
+            this.retryTimer = setTimeout(() => {
+              if (active() && token === this.opts.getUser().getData().token) opts.onSuccess()
+            }, 500)
+          },
+          onCancel: () => {
+            this.hide()
+          },
+        })
+        .catch(() => {})
 
       // hide sidebar layer
       this.hide()
@@ -132,6 +162,7 @@ export class SidebarLayer implements ISidebarLayer {
 
     this.layer = this.opts.getLayers().create('sidebar', this.$el)
     this.layer.setOnAfterHide(() => {
+      this.visible = false
       // interrupt animation
       this.animTimer && clearTimeout(this.animTimer)
 
@@ -156,10 +187,12 @@ export class SidebarLayer implements ISidebarLayer {
           path: '/sidebar/',
         })
 
+    const { name, email, link, is_admin, token } = this.opts.getUser().getData()
     const query: any = {
       pageKey: this.opts.getConf().get().pageKey,
       site: this.opts.getConf().get().site || '',
-      user: JSON.stringify(this.opts.getUser().getData()),
+      // Keep profile fields for older sidebars, but never put credentials here.
+      user: JSON.stringify({ name, email, link, is_admin }),
       time: +new Date(),
     }
 
@@ -167,7 +200,14 @@ export class SidebarLayer implements ISidebarLayer {
     query.darkMode = this.getDarkMode() ? '1' : '0'
 
     const urlParams = new URLSearchParams(query)
-    this.iframeLoad($iframe, `${baseURL}?${urlParams.toString()}`)
+    // Fragments are not sent to the server or in Referer headers. The sidebar
+    // consumes and removes this before starting its router, then persists it.
+    const credentials = new URLSearchParams()
+    if (token) credentials.set('token', token)
+    const guest = this.opts.getUser().getGuestToken?.(this.opts.getConf().get().server)
+    if (guest) credentials.set('guest_token', guest)
+    const fragment = credentials.size ? `#${credentials.toString()}` : ''
+    this.iframeLoad($iframe, `${baseURL}?${urlParams.toString()}${fragment}`)
 
     return $iframe
   }

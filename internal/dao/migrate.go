@@ -5,6 +5,8 @@ import (
 
 	"github.com/artalkjs/artalk/v2/internal/entity"
 	"github.com/artalkjs/artalk/v2/internal/log"
+	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
 func (dao *Dao) MigrateModels() {
@@ -16,9 +18,11 @@ func (dao *Dao) MigrateModels() {
 	}
 
 	// Migrate the schema
-	dao.DB().AutoMigrate(&entity.Site{}, &entity.Page{}, &entity.User{},
+	if err := dao.DB().AutoMigrate(&entity.Site{}, &entity.Page{}, &entity.User{},
 		&entity.AuthIdentity{}, &entity.UserEmailVerify{},
-		&entity.Comment{}, &entity.Notify{}, &entity.Vote{})
+		&entity.Comment{}, &entity.Notify{}, &entity.Vote{}); err != nil {
+		log.Fatal("[DB Migrator] Failed to migrate schema: ", err)
+	}
 
 	// Delete all foreign key constraints
 	// Leave relationship maintenance to the program and reduce the difficulty of database management.
@@ -28,7 +32,10 @@ func (dao *Dao) MigrateModels() {
 
 	// Merge pages
 	if os.Getenv("ATK_DB_MIGRATOR_FUNC_MERGE_PAGES") == "1" {
-		dao.MergePages()
+		if err := dao.MergePages(); err != nil {
+			log.Fatal("Failed to merge pages: ", err)
+		}
+		os.Exit(0)
 	}
 }
 
@@ -101,7 +108,7 @@ func (dao *Dao) MigrateRootID() {
 
 		// update root_id
 		for _, comment := range comments {
-			if err := dao.DB().Model(&comment).Update("root_id", dao.FindCommentRootID(comment.ID)).Error; err != nil {
+			if err := dao.DB().Model(&comment).Update("root_id", dao.FindCommentRootID(comment.Rid)).Error; err != nil {
 				log.Error(TAG, "Failed to update root ID. ", err.Error, " ID=", comment.ID)
 			}
 		}
@@ -110,46 +117,77 @@ func (dao *Dao) MigrateRootID() {
 	log.Info(TAG, "Root IDs generated successfully.")
 }
 
-func (dao *Dao) MergePages() {
-	// merge pages with same key and site_name, sum pv
-	pages := []*entity.Page{}
-
-	// load all pages
-	if err := dao.DB().Order("id ASC").Find(&pages).Error; err != nil {
-		log.Fatal("Failed to load pages. ", err.Error)
+// Some legacy SQLite databases have an ordinary integer column for the page ID.
+func (dao *Dao) repairSQLitePagePrimaryKey() error {
+	db := dao.DB()
+	if db.Dialector.Name() != "sqlite" {
+		return nil
 	}
-	beforeLen := len(pages)
+	table := clause.Table{Name: dao.GetTableName(&entity.Page{})}
+	var needsRepair bool
+	if err := db.Raw("SELECT EXISTS (SELECT 1 FROM pragma_table_info(?) WHERE name = 'id' AND pk = 0)", table.Name).
+		Scan(&needsRepair).Error; err != nil || !needsRepair {
+		return err
+	}
 
-	// merge pages
-	mergedPages := map[string]*entity.Page{}
-	for _, page := range pages {
-		key := page.SiteName + page.Key
-		if _, ok := mergedPages[key]; !ok {
-			mergedPages[key] = page
-		} else {
-			mergedPages[key].PV += page.PV
-			mergedPages[key].VoteUp += page.VoteUp
-			mergedPages[key].VoteDown += page.VoteDown
+	// Assign missing IDs above the existing ones before SQLite copies the rows.
+	// Both steps can be retried if the repair is interrupted.
+	if err := db.Exec(`WITH missing AS MATERIALIZED (
+		SELECT rowid, (SELECT COALESCE(MAX(id), 0) FROM ?) + ROW_NUMBER() OVER (ORDER BY rowid) AS new_id
+		FROM ? WHERE id IS NULL
+	)
+	UPDATE ? AS p SET id = missing.new_id FROM missing WHERE p.rowid = missing.rowid`, table, table, table).Error; err != nil {
+		return err
+	}
+	return db.Migrator().AlterColumn(&entity.Page{}, "ID")
+}
+
+// MergePages repairs duplicate records in databases created by older versions.
+func (dao *Dao) MergePages() error {
+	if err := dao.repairSQLitePagePrimaryKey(); err != nil {
+		return err
+	}
+	if err := dao.DB().Transaction(func(tx *gorm.DB) error {
+		var pages []*entity.Page
+		if err := tx.Order("id ASC").Find(&pages).Error; err != nil {
+			return err
 		}
-	}
 
-	// delete all pages
-	dao.DB().Where("1 = 1").Delete(&entity.Page{})
+		merged := map[[2]string]*entity.Page{}
+		for _, page := range pages {
+			key := [2]string{page.SiteName, page.Key}
+			first, exists := merged[key]
+			if !exists {
+				merged[key] = page
+				continue
+			}
 
-	// insert merged pages
-	pages = []*entity.Page{}
-	for _, page := range mergedPages {
-		pages = append(pages, page)
-	}
-	if err := dao.DB().CreateInBatches(pages, 1000); err.Error != nil {
-		log.Fatal("Failed to insert merged pages. ", err.Error)
-	}
+			first.PV += page.PV
+			first.VoteUp += page.VoteUp
+			first.VoteDown += page.VoteDown
+			if err := tx.Model(first).UpdateColumns(map[string]any{
+				"pv": first.PV, "vote_up": first.VoteUp, "vote_down": first.VoteDown,
+			}).Error; err != nil {
+				return err
+			}
+			if err := tx.Model(&entity.Vote{}).Where("target_id = ? AND type IN ?",
+				page.ID, []entity.VoteType{entity.VoteTypePageUp, entity.VoteTypePageDown},
+			).UpdateColumn("target_id", first.ID).Error; err != nil {
+				return err
+			}
+			if err := tx.Unscoped().Delete(page).Error; err != nil {
+				return err
+			}
+		}
 
-	// drop page AccessibleURL column
+		log.Info("Pages merged successfully. Before pages: ", len(pages), ", After pages: ", len(merged))
+		return nil
+	}); err != nil {
+		return err
+	}
+	// Some database drivers rebuild the table when removing a column.
 	if dao.DB().Migrator().HasColumn(&entity.Page{}, "accessible_url") {
-		dao.DB().Migrator().DropColumn(&entity.Page{}, "accessible_url")
+		return dao.DB().Migrator().DropColumn(&entity.Page{}, "accessible_url")
 	}
-
-	log.Info("Pages merged successfully. Before pages: ", beforeLen, ", After pages: ", len(mergedPages), ", Deleted pages: ", beforeLen-len(mergedPages))
-	os.Exit(0)
+	return nil
 }
